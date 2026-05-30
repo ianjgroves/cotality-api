@@ -20,8 +20,11 @@ ENV/
 .env
 .env.*
 *.env
+!.env.example
+.envrc
 secrets.*
 credentials.*
+credential.*
 token.*
 tokens.*
 auth.*
@@ -29,6 +32,18 @@ auth.*
 *.pem
 *.p12
 *.pfx
+*.crt
+*.cer
+*.der
+
+# Local config files that may contain machine-specific paths or credentials
+config.local.*
+local_config.*
+settings.local.*
+*.local.json
+*.local.yaml
+*.local.yml
+*.local.toml
 
 # Cotality/CoreLogic private API artifacts
 PASS_*request*.json
@@ -36,16 +51,22 @@ FAILED_*request*.json
 *request*.json
 *response*.json
 getvaluation_response*.json
+*valuation*_request*.json
+*valuation*_response*.json
+*addvaluation*.json
+*getvaluation*.json
 
 # Generated valuation outputs and private reports
 valuation_outputs/
+valuation_outputs/**
 *.docx
 *.pdf
 
-# Excel/generated workbooks and Office locks
+# Excel/generated workbooks, CSV exports, and Office locks
 *.xlsx
 *.xlsm
 *.xls
+*.csv
 ~$*.xlsx
 ~$*.xlsm
 ~$*.xls
@@ -66,12 +87,20 @@ dist/
 *.pkg
 *.pyz
 
-# Logs and temporary files
+# Logs, databases, and temporary files
 *.log
+logs/
 *.tmp
 *.bak
 *.backup
 *.orig
 *.swp
+*.sqlite
+*.sqlite3
+*.db
 .DS_Store
 Thumbs.db
+
+# Editor metadata
+.vscode/
+.idea/
