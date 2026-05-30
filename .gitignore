@@ -1,0 +1,77 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Local environment / secrets
+.env
+.env.*
+*.env
+secrets.*
+credentials.*
+token.*
+tokens.*
+auth.*
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Cotality/CoreLogic private API artifacts
+PASS_*request*.json
+FAILED_*request*.json
+*request*.json
+*response*.json
+getvaluation_response*.json
+
+# Generated valuation outputs and private reports
+valuation_outputs/
+*.docx
+*.pdf
+
+# Excel/generated workbooks and Office locks
+*.xlsx
+*.xlsm
+*.xls
+~$*.xlsx
+~$*.xlsm
+~$*.xls
+~$*
+
+# Dedicated backups folder: keep the folder marker, ignore backup contents
+backups/*
+!backups/.gitkeep
+
+# Build artifacts
+build/
+dist/
+*.spec.bak
+
+# PyInstaller generated internals
+*.manifest
+*.toc
+*.pkg
+*.pyz
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.backup
+*.orig
+*.swp
+.DS_Store
+Thumbs.db

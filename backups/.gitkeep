@@ -1,0 +1,2 @@
+# This file keeps the backups/ directory present in Git.
+# Actual backup files are ignored by .gitignore.
