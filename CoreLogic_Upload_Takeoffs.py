@@ -59,7 +59,7 @@ import openpyxl
 
 COMPANY_ID = os.getenv("MSB_COMPANY_ID", "b471b9e4-42cb-4328-b803-89c33f081919")
 LOGON = os.getenv("MSB_LOGON", "stemplecritesELuser")
-PASSWORD = os.getenv("MSB_PASSWORD", "StempleCrites~24")
+PASSWORD = os.getenv("MSB_PASSWORD")
 COMPANY_ALIAS = os.getenv("MSB_COMPANY_ALIAS", "")
 ASSIGNED_USER = os.getenv("MSB_ASSIGNED_USER", "") or LOGON
 
