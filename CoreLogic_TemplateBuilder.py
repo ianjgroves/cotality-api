@@ -56,7 +56,7 @@ CALCULATED_FILL = PatternFill(fill_type=None)
 # --------------------------------------------------------------------------------------
 COMPANY_ID = os.getenv("MSB_COMPANY_ID", "b471b9e4-42cb-4328-b803-89c33f081919")
 LOGON = os.getenv("MSB_LOGON", "stemplecritesELuser")
-PASSWORD = os.getenv("MSB_PASSWORD", "StempleCrites~24")
+PASSWORD = os.getenv("MSB_PASSWORD")
 
 OUTPUT_DIR = os.getenv("MSB_OUTPUT_DIR", "valuation_outputs")
 OUTPUT_XLSX = os.getenv("MSB_OUTPUT_XLSX", "API_Workbook.xlsx")
