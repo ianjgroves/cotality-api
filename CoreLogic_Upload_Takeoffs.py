@@ -2,9 +2,10 @@
 CoreLogic / MSB Commercial (ExpressLync) - Step 2 (Create Valuation) + Step 3 (Write Results)
 
 Reads the Step-1 workbook format:
-- Data_Input: Row 2 headers, Row 3 values (one building for now)
-- Takeoff_Input: vertical takeoff table (Category/Material/ItemId/Quantity/UOM/Notes)
-- Lookups_Materials: ItemDescription -> ItemId + GroupId
+- Data_Input: common section layout (row 2 headers, row 3 onward values).
+- Simplified_Sections: legacy simplified section layout, accepted for compatibility.
+- Takeoff_Input: optional vertical material takeoff table; detail lookups required when present.
+- Substructures_Input: optional in both workflows.
 
 Builds an AddValuation payload that matches the ExpressLync example contract:
 Valuation -> Locations -> Buildings -> Sections -> Materials[].
@@ -267,6 +268,14 @@ def resolve_output_dir_from_workbook_path(workbook_path: str) -> str:
 
 
 
+def section_input_sheet_name(wb: openpyxl.Workbook) -> str:
+    """Accept the common layout or its legacy simplified sheet, never both."""
+    matches = [name for name in ("Data_Input", "Simplified_Sections") if name in wb.sheetnames]
+    if len(matches) != 1:
+        raise RuntimeError("Workbook must contain exactly one of Data_Input or Simplified_Sections.")
+    return matches[0]
+
+
 def read_data_input_rows(wb: openpyxl.Workbook) -> List[Dict[str, Any]]:
     """
     Reads Data_Input:
@@ -274,7 +283,8 @@ def read_data_input_rows(wb: openpyxl.Workbook) -> List[Dict[str, Any]]:
       - Row 3..N = section rows
     Stops when an entire row is blank OR when the key fields are blank.
     """
-    ws = wb["Data_Input"]
+    sheet_name = section_input_sheet_name(wb)
+    ws = wb[sheet_name]
     headers = []
     for c in range(1, ws.max_column + 1):
         h = ws.cell(row=2, column=c).value
@@ -299,7 +309,7 @@ def read_data_input_rows(wb: openpyxl.Workbook) -> List[Dict[str, Any]]:
 
         if loc == "" or bld == "" or sec == "":
             raise RuntimeError(
-                f"Data_Input row {r}: Location Name, Building Name, Section Name are required."
+                f"{sheet_name} row {r}: Location Name, Building Name, Section Name are required."
             )
 
         row["_Row"] = r
@@ -307,7 +317,7 @@ def read_data_input_rows(wb: openpyxl.Workbook) -> List[Dict[str, Any]]:
         out.append(row)
 
     if not out:
-        raise RuntimeError("No section rows found in Data_Input (rows 3+).")
+        raise RuntimeError(f"No section rows found in {sheet_name} (rows 3+).")
 
     return out
 
@@ -1447,6 +1457,31 @@ def write_results_to_workbook(wb: openpyxl.Workbook, resp: Dict[str, Any], warni
         ws_r.cell(row=2, column=1, value=json.dumps(resp, indent=2))
 
 
+def build_workbook_payload(wb: openpyxl.Workbook, token: str = "") -> Tuple[Dict[str, Any], List[str]]:
+    """Single offline compilation path for all supported workbook layouts."""
+    intro_kv = read_intro_kv(wb)
+    section_rows = read_data_input_rows(wb)
+    section_building_type_by_key = build_section_building_type_by_key(section_rows)
+    section_keys = {row["_Key"] for row in section_rows}
+    materials_by_key = {}
+    warnings = []
+    if "Takeoff_Input" in wb.sheetnames:
+        lookup = read_material_lookup(wb)
+        manifest_map = read_manifest_map(wb)
+        takeoff_rows = read_takeoff_rows(wb)
+        materials_by_key, warnings = normalize_takeoff_by_section(takeoff_rows, lookup, manifest_map)
+    elif "Manifest" in wb.sheetnames or "Lookups_Materials" in wb.sheetnames:
+        raise RuntimeError("Detailed workbook is missing Takeoff_Input; refusing to discard material takeoffs.")
+
+    substructure_rows = read_substructure_rows(wb, section_building_type_by_key)
+    substructures_by_key, substructure_warnings = normalize_substructures_by_section(substructure_rows)
+    warnings.extend(substructure_warnings)
+    for label, entries in (("Takeoff_Input", materials_by_key), ("Substructures_Input", substructures_by_key)):
+        if set(entries) - section_keys:
+            raise RuntimeError(f"{label} references a Location/Building/Section not found in the section input.")
+    return build_addvaluation_payload(token, intro_kv, section_rows, materials_by_key, substructures_by_key), warnings
+
+
 def main():
     workbook_path = WORKBOOK_PATH
 
@@ -1457,20 +1492,9 @@ def main():
         raise RuntimeError("Provide workbook path as argument, e.g. python API_Step2_030426.py \"C:\\path\\file.xlsx\"")
 
     wb_values = openpyxl.load_workbook(workbook_path, data_only=True)
-    wb_write = openpyxl.load_workbook(workbook_path)
 
-    intro_kv = read_intro_kv(wb_values)
-    section_rows = read_data_input_rows(wb_values)
-    section_building_type_by_key = build_section_building_type_by_key(section_rows)
-    lookup = read_material_lookup(wb_values)
-    manifest_map = read_manifest_map(wb_values)
-    takeoff = read_takeoff_rows(wb_values)
-    materials_by_key, warnings = normalize_takeoff_by_section(takeoff, lookup, manifest_map)
-    substructure_rows = read_substructure_rows(wb_values, section_building_type_by_key)
-    substructures_by_key, substructure_warnings = normalize_substructures_by_section(substructure_rows)
-    warnings.extend(substructure_warnings)
     # Validate locally before authentication, and gate the unverified vendor-default path.
-    payload = build_addvaluation_payload("", intro_kv, section_rows, materials_by_key, substructures_by_key)
+    payload, warnings = build_workbook_payload(wb_values)
     if DRY_RUN:
         print("DRY RUN: validated payload with explicit null location profiles; no API requests or output writes.")
         return
@@ -1479,6 +1503,7 @@ def main():
             "Automatic location-profile resolution has not been verified against Cotality. "
             "Live testing requires explicit approval and MSB_ALLOW_UNVERIFIED_LOCATION_PROFILE=1."
         )
+    wb_write = openpyxl.load_workbook(workbook_path)
     token = get_security_token()
     payload["SecurityToken"] = token
 

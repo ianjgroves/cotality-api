@@ -54,8 +54,8 @@ CALCULATED_FILL = PatternFill(fill_type=None)
 # --------------------------------------------------------------------------------------
 # SETTINGS (prefer env vars)
 # --------------------------------------------------------------------------------------
-COMPANY_ID = os.getenv("MSB_COMPANY_ID", "b471b9e4-42cb-4328-b803-89c33f081919")
-LOGON = os.getenv("MSB_LOGON", "stemplecritesELuser")
+COMPANY_ID = os.getenv("MSB_COMPANY_ID")
+LOGON = os.getenv("MSB_LOGON")
 PASSWORD = os.getenv("MSB_PASSWORD")
 
 OUTPUT_DIR = os.getenv("MSB_OUTPUT_DIR", "valuation_outputs")
@@ -152,33 +152,8 @@ DATA_INPUT_SPEC = [
 ]
 
 
-BULK_SECTIONS_SPEC = [
-    {"kind": "static", "header": "HQ"},
-    {"kind": "static", "header": "Client Name"},
-    {"kind": "static", "header": "Location Name"},
-    {"kind": "static", "header": "Country Code"},
-    {"kind": "static", "header": "Address"},
-    {"kind": "static", "header": "City"},
-    {"kind": "static", "header": "State"},
-    {"kind": "static", "header": "Country"},
-    {"kind": "static", "header": "Post Code"},
-    {"kind": "static", "header": "Building #"},
-    {"kind": "static", "header": "Building Name"},
-    {"kind": "static", "header": "Section Name"},
-    {"kind": "static", "header": "Building Type"},
-    {"kind": "static", "header": "# Stories"},
-    {"kind": "static", "header": "Gross SF"},
-    {"kind": "static", "header": "Year Built"},
-    {"kind": "static", "header": "Construction Quality"},
-    {"kind": "static", "header": "Calculated Shape"},
-    {"kind": "static", "header": "Measured Perimeter"},
-    {"kind": "static", "header": "Occupancy Description"},
-    {"kind": "static", "header": "Occupancy Code"},
-    {"kind": "static", "header": "Occupancy %"},
-    {"kind": "static", "header": "Story Height"},
-    {"kind": "static", "header": "Construction Type"},
-    {"kind": "static", "header": "Construction %"},
-]
+# Simplified and detailed workbooks now use exactly the same section schema.
+BULK_SECTIONS_SPEC = DATA_INPUT_SPEC
 
 SUBSTRUCTURE_OPTIONS = [
     {
@@ -294,7 +269,7 @@ def _order_tabs(wb):
     wb._sheets = [wb[s] for s in (fixed + per_group + sorted(others))]
 
 def _order_tabs_bulk(wb):
-    preferred = ["Instructions", "Intro", "Simplified_Sections", "Substructures_Input"]
+    preferred = ["Instructions", "Intro", "Data_Input", "Substructures_Input"]
     others = [n for n in wb.sheetnames if n not in preferred]
     wb._sheets = [wb[n] for n in preferred if n in wb.sheetnames] + [wb[n] for n in others]    
 
@@ -320,7 +295,7 @@ def _hide_internal_sheets_bulk(wb):
     visible_tabs = {
         "Instructions",
         "Intro",
-        "Simplified_Sections",
+        "Data_Input",
         "Substructures_Input",
     }
 
@@ -332,8 +307,8 @@ def _hide_internal_sheets_bulk(wb):
 # API calls (your working flow)
 # --------------------------------------------------------------------------------------
 def get_security_token() -> str:
-    if not LOGON or not PASSWORD:
-        raise RuntimeError("Set MSB_LOGON and MSB_PASSWORD environment variables.")
+    if not (COMPANY_ID and LOGON and PASSWORD):
+        raise RuntimeError("Set MSB_COMPANY_ID, MSB_LOGON and MSB_PASSWORD environment variables.")
     payload = {"Logon": LOGON, "CompanyID": COMPANY_ID, "Password": PASSWORD}
     resp = requests.post(TOKEN_URL, json=payload, timeout=60)
     data = resp.json()
@@ -1006,10 +981,10 @@ def add_instructions_sheet(wb, workflow: str = "full"):
         rows = [
             ["Step", "What to do", "Notes"],
             ["1", "Complete Intro tab", "Enter valuation-level details like Valuation Name, Assigned User, Valuation Date, Account info, and Value Basis."],
-            ["2", "Complete Sections tab", "Enter one row per section. Each row should include Location Name, Building Name, Section Name, occupancy, construction, stories, Gross SF, and address details."],
+            ["2", "Complete Data_Input", "Enter one row per section. Each row should include Location Name, Building Name, Section Name, occupancy, construction, stories, Gross SF, and address details."],
             ["3", "Complete Substructures_Input if needed", "Optional. Add one row per section substructure keyed by Location, Building, and Section."],
-            ["4", "Save the workbook", "Always save before running the Simplified workflow so Excel formulas and dropdown selections are current."],
-            ["5", "Run Simplified", "Use the Simplified workflow to create the valuation in Cotality."],
+            ["4", "Save the workbook", "Save in Excel so formulas and dropdown selections are current."],
+            ["5", "Upload workbook", "Uses the same upload engine as Takeoffs; no material overrides are supplied."],
             ["6", "Review results", "Check the returned Valuation ID and any response JSON written next to the workbook."],
         ]
 
@@ -1181,125 +1156,8 @@ def add_intro_sheet(wb, workflow="full", valuation_name=""):
 
 
 def build_bulk_sections_sheet(wb, spec: list[dict], data_rows: int = 200):
-    sheet_name = "Simplified_Sections"
-
-    if sheet_name in wb.sheetnames:
-        del wb[sheet_name]
-    ws = wb.create_sheet(title=sheet_name)
-
-    header_row = 2
-    start_row = 3
-    end_row = start_row + int(data_rows) - 1
-
-    headers = [item["header"] for item in spec]
-    for c, h in enumerate(headers, start=1):
-        ws.cell(row=header_row, column=c, value=h)
-
-    ws.freeze_panes = "A3"
-    _format_header_row(ws, header_row, 1, len(headers))
-
-    def _find_col(name: str):
-        for i, h in enumerate(headers, start=1):
-            if str(h).strip() == name:
-                return i
-        return None
-
-    # Basic numeric validations
-    numeric_cols = {
-        "# Stories": {"minv": 1, "maxv": 500, "integer_only": True, "percent": False},
-        "Gross SF": {"minv": 0, "maxv": 100000000, "integer_only": False, "percent": False},
-        "Year Built": {"minv": 1800, "maxv": 2100, "integer_only": True, "percent": False},
-        "Measured Perimeter": {"minv": 0, "maxv": 1000000, "integer_only": False, "percent": False},
-        "Occupancy %": {"minv": 0, "maxv": 100, "integer_only": False, "percent": False},
-        "Story Height": {"minv": 1, "maxv": 200, "integer_only": True, "percent": False},
-        "Construction %": {"minv": 0, "maxv": 100, "integer_only": False, "percent": False},
-        "Substructure SF": {"minv": 0, "maxv": 100000000, "integer_only": False, "percent": False},
-    }
-
-    for name, cfg in numeric_cols.items():
-        col = _find_col(name)
-        if col:
-            _apply_number_validation(
-                ws, start_row, col,
-                end_row=end_row,
-                minv=cfg["minv"],
-                maxv=cfg["maxv"],
-                integer_only=cfg["integer_only"],
-                percent=cfg["percent"]
-            )
-
-    # HQ yes/no
-    col_hq = _find_col("HQ")
-    if col_hq:
-        dv = DataValidation(type="list", formula1='"Yes,No"', allow_blank=True)
-        ws.add_data_validation(dv)
-        dv.add(f"{get_column_letter(col_hq)}{start_row}:{get_column_letter(col_hq)}{end_row}")
-
-    # Building Type 1/2
-    col_bt = _find_col("Building Type")
-    if col_bt:
-        dv = DataValidation(type="list", formula1='"1,2"', allow_blank=True)
-        ws.add_data_validation(dv)
-        dv.add(f"{get_column_letter(col_bt)}{start_row}:{get_column_letter(col_bt)}{end_row}")
-
-    _fill_range(
-        ws,
-        start_row=start_row,
-        end_row=end_row,
-        start_col=1,
-        end_col=len(headers),
-        fill=INPUT_FILL,
-    )
-
-    # Occupancy dropdown + code lookup
-    add_occupancy_dropdown_and_code_formula(
-        wb,
-        target_sheet_name=sheet_name,
-        header_row=header_row,
-        start_row=start_row,
-        n_rows=data_rows
-    )
-
-    _apply_group_percent_cap_validation(
-        ws,
-        header_row=header_row,
-        start_row=start_row,
-        end_row=end_row,
-        value_header="Occupancy %",
-        key_headers=["Location Name", "Building Name", "Section Name"],
-        error_title="Occupancy Total Over 100%",
-        error_message="The total Occupancy % for a Location/Building/Section group cannot exceed 100.",
-    )
-    _apply_group_percent_cap_validation(
-        ws,
-        header_row=header_row,
-        start_row=start_row,
-        end_row=end_row,
-        value_header="Construction %",
-        key_headers=["Location Name", "Building Name", "Section Name"],
-        error_title="Construction Total Over 100%",
-        error_message="The total Construction % for a Location/Building/Section group cannot exceed 100.",
-    )
-
-    # Column widths
-    for c in range(1, len(headers) + 1):
-        letter = get_column_letter(c)
-        max_len = len(str(ws.cell(row=header_row, column=c).value or ""))
-        ws.column_dimensions[letter].width = min(max(16, max_len + 4), 40)
-
-    # Excel table
-    end_col = len(headers)
-    ref = f"A{header_row}:{get_column_letter(end_col)}{end_row}"
-    table_name = "tblBulkSections"
-
-    try:
-        ws.tables.pop(table_name, None)
-    except Exception:
-        pass
-
-    tab = Table(displayName=table_name, ref=ref)
-    tab.tableStyleInfo = _build_standard_table_style()
-    ws.add_table(tab)
+    """Compatibility name: use the canonical Data_Input workbook builder."""
+    build_data_input_sheet(wb, pd.DataFrame(), pd.DataFrame(), spec, {}, data_rows)
 
 
 def build_data_input_sheet(
@@ -2084,7 +1942,7 @@ def export_bulk_sections_workbook(material_groups, occs, users, out_path: str, v
     build_bulk_sections_sheet(wb, BULK_SECTIONS_SPEC, data_rows=200)
     add_substructures_ui(wb, substructure_rows=300)
 
-    _order_tabs(wb)
+    _order_tabs_bulk(wb)
     _hide_internal_sheets_bulk(wb)
 
     if "Intro" in wb.sheetnames and valuation_name:

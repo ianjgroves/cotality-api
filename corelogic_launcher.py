@@ -13,7 +13,6 @@ APP_VERSION = "v.3.0"
 # Script names expected to live next to this launcher.
 TEMPLATE_BUILDER = "CoreLogic_TemplateBuilder.py"
 UPLOAD_TAKEOFFS = "CoreLogic_Upload_Takeoffs.py"
-UPLOAD_SIMPLIFIED = "CoreLogic_Upload_Simplified.py"
 BUILDING_VALUE_SUMMARY = "CoreLogic_BuildingValueSummary.py"
 BUILDING_WRITEUPS = "CoreLogic_BuildingWriteups.py"
 SUPPORT_FOLDER_NAMES = ("Cotality API", "Launcher Files")
@@ -265,7 +264,7 @@ class LauncherApp(tk.Tk):
         simplified.grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
         ttk.Label(
             simplified,
-            text="Section-level / bulk valuation workflow without takeoff materials.",
+            text="Same valuation engine as Takeoffs, with section-level inputs and no material overrides.",
             style="Help.TLabel",
             wraplength=250,
             justify="left",
@@ -710,20 +709,7 @@ class LauncherApp(tk.Tk):
             messagebox.showerror(APP_TITLE, str(e))
 
     def upload_simplified(self) -> None:
-        try:
-            python_exe = self.python_exe_var.get().strip()
-            if not python_exe:
-                raise ValueError("Enter a Python executable or 'python'.")
-            workbook_path = self.last_workbook_var.get().strip()
-            if not workbook_path:
-                raise ValueError("No workbook selected. Build or browse to a workbook first.")
-            if not os.path.isfile(workbook_path):
-                raise FileNotFoundError(f"Workbook not found: {workbook_path}")
-            script = self._script_path(UPLOAD_SIMPLIFIED)
-            cmd = [python_exe, script, workbook_path]
-            self._run_subprocess_async(cmd, cwd=support_dir())
-        except Exception as e:
-            messagebox.showerror(APP_TITLE, str(e))
+        self.upload_takeoffs_or_update()
 
 
 if __name__ == "__main__":
