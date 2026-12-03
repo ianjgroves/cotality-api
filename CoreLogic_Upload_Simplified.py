@@ -10,9 +10,9 @@ import openpyxl
 # =========================
 # CONFIG
 # =========================
-COMPANY_ID = os.getenv("MSB_COMPANY_ID", "b471b9e4-42cb-4328-b803-89c33f081919")
-LOGON = os.getenv("MSB_LOGON", "stemplecritesELuser")
-PASSWORD = os.getenv("MSB_PASSWORD", "StempleCrites~24")
+COMPANY_ID = os.getenv("MSB_COMPANY_ID")
+LOGON = os.getenv("MSB_LOGON")
+PASSWORD = os.getenv("MSB_PASSWORD")
 COMPANY_ALIAS = os.getenv("MSB_COMPANY_ALIAS", "")
 ASSIGNED_USER = os.getenv("MSB_ASSIGNED_USER", "") or LOGON
 
@@ -53,7 +53,7 @@ GETVALUATION_URL = os.getenv(
 
 WORKBOOK_PATH = ""
 OUT_DIR = os.getenv("MSB_OUT_DIR", "valuation_outputs")
-DRY_RUN = False
+DRY_RUN = os.getenv("MSB_DRY_RUN", "1") != "0"
 WRITE_RAW_JSON = os.getenv("MSB_WRITE_RAW_JSON", "1") == "1"
 
 HEADERS_JSON = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -764,15 +764,9 @@ def build_addvaluation_payload_bulk(
                     "Status": 1
                 },
             },
-            "LocationProfile": {
-                "ID": 0,
-                "IndustryCode": {"Type": 1, "Code": ""},
-                "QualityFactor": 1,
-                "Climate": 3,
-                "HighWindZone": 1,
-                "SeismicZone": 1,
-                "PreviousIndustryCode": {"Type": 1, "Code": ""},
-            },
+            # Building-only create: request vendor defaults rather than imposing zones.
+            # Explicit null (not omission) is documented; server resolution is unverified.
+            "LocationProfile": None,
             "Buildings": buildings_list,
         })
 
@@ -1043,8 +1037,18 @@ def main():
     substructure_rows = read_substructure_rows(wb_values, section_building_type_by_key)
     substructures_by_key = normalize_substructures_by_section(substructure_rows)
 
+    # Validate locally before authentication, and gate the unverified vendor-default path.
+    payload = build_addvaluation_payload_bulk("", intro_kv, section_rows, substructures_by_key)
+    if DRY_RUN:
+        print("DRY RUN: validated payload with explicit null location profiles; no API requests or output writes.")
+        return
+    if os.getenv("MSB_ALLOW_UNVERIFIED_LOCATION_PROFILE") != "1":
+        raise RuntimeError(
+            "Automatic location-profile resolution has not been verified against Cotality. "
+            "Live testing requires explicit approval and MSB_ALLOW_UNVERIFIED_LOCATION_PROFILE=1."
+        )
     token = get_security_token()
-    payload = build_addvaluation_payload_bulk(token, intro_kv, section_rows, substructures_by_key)
+    payload["SecurityToken"] = token
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -1055,10 +1059,6 @@ def main():
     with open(req_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     print(f"Request JSON: {req_path}")
-
-    if DRY_RUN:
-        print("DRY RUN enabled. Not calling AddValuation.")
-        return
 
     resp = post_addvaluation(payload)
 
